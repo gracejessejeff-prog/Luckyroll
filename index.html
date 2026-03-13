@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <title>專業轉盤 - 修正綁定與清空功能</title>
+    <title>專業轉盤 - 按鈕置頂公正版</title>
     <style>
         :root { 
             --wheel-size: 520px; 
@@ -19,7 +19,7 @@
         
         .main-container { display: flex; width: 100vw; height: 100vh; }
         
-        /* 左側窄面板 */
+        /* 左側配置區 */
         .config-card { 
             width: var(--panel-width);
             background: #ffffff; 
@@ -30,6 +30,13 @@
             box-shadow: 2px 0 10px rgba(0,0,0,0.05);
             z-index: 10;
         }
+
+        /* 按鈕組置頂 */
+        .button-group { display: flex; gap: 8px; margin-bottom: 20px; }
+        .btn-update { flex: 2; background: #54a0ff; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        .btn-clear { flex: 1; background: #ee5253; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        .btn-update:hover { background: #2e86de; }
+        .btn-clear:hover { background: #cf3939; }
 
         .input-section { flex: 1; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
         
@@ -56,7 +63,7 @@
         .qty-row input { width: 50px; padding: 3px; border: 1px solid #ccc; text-align: center; }
         .prize-name-mini { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; font-weight: 500; }
 
-        /* 右側轉盤區 */
+        /* 右側顯示區 */
         .wheel-box { 
             flex: 1; 
             display: flex; 
@@ -95,10 +102,7 @@
             text-anchor: middle; dominant-baseline: middle; 
             text-shadow: 1px 1px 2px rgba(0,0,0,0.8); 
         }
-
-        .button-group { display: flex; gap: 8px; margin-top: 10px; }
-        .btn-update { flex: 2; background: #54a0ff; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
-        .btn-clear { flex: 1; background: #ee5253; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        
         .btn-spin { 
             background: #2ed573; color: white; padding: 18px 80px; 
             border: none; border-radius: 50px; font-size: 24px; 
@@ -108,7 +112,17 @@
         .btn-spin:active { transform: translateY(3px); box-shadow: 0 3px 0 #219150; }
         .btn-spin:disabled { background: #bbb; box-shadow: none; cursor: not-allowed; }
         
-        #result { margin-top: 30px; font-size: 28px; font-weight: 900; color: #2d3436; text-align: center; height: 40px; }
+        #result-container { 
+            margin-top: 25px; 
+            text-align: center; 
+            min-height: 80px; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+        }
+        #result-text { font-size: 32px; font-weight: 900; color: #2d3436; margin: 0; }
+        #timestamp { font-size: 14px; color: #7f8c8d; margin-top: 8px; font-family: monospace; }
+        
         label { font-size: 13px; font-weight: bold; color: #666; margin: 10px 0 5px 0; display: block; }
     </style>
 </head>
@@ -116,19 +130,19 @@
 
     <div class="main-container">
         <div class="config-card">
-            <h3 style="margin: 0 0 15px 0;">🎡 轉盤配置</h3>
-            
-            <div class="input-section">
-                <label>1. 貼上獎項清單 (Excel)</label>
-                <textarea id="rawPaste" oninput="syncList()" placeholder="貼上獎項...">特獎 iPhone&#10;二獎 iPad&#10;三獎 禮券&#10;銘謝惠顧</textarea>
-                
-                <label>2. 調整對應數量</label>
-                <div id="qtyContainer" class="qty-input-part"></div>
-            </div>
+            <h3 style="margin: 0 0 15px 0;">🎡 公正抽獎系統</h3>
 
             <div class="button-group">
                 <button class="btn-update" onclick="renderWheel()">🔄 更新同步</button>
                 <button class="btn-clear" onclick="clearAll()">🗑️ 清空</button>
+            </div>
+            
+            <div class="input-section">
+                <label>1. 貼上獎項名稱 (Excel)</label>
+                <textarea id="rawPaste" oninput="syncList()" placeholder="在此處貼上獎項清單...">特獎 iPhone&#10;二獎 iPad&#10;三獎 禮券&#10;銘謝惠顧</textarea>
+                
+                <label>2. 調整對應數量</label>
+                <div id="qtyContainer" class="qty-input-part"></div>
             </div>
         </div>
 
@@ -139,7 +153,10 @@
             </div>
             
             <button id="spinBtn" class="btn-spin" onclick="startSpin()">開始抽獎</button>
-            <div id="result"></div>
+            <div id="result-container">
+                <p id="result-text"></p>
+                <p id="timestamp"></p>
+            </div>
         </div>
     </div>
 
@@ -149,31 +166,22 @@
     let isSpinning = false;
     const SVG_NS = "http://www.w3.org/2000/svg";
 
-    // 頁面載入後自動執行第一次初始化
-    document.addEventListener('DOMContentLoaded', function() {
-        syncList();
-    });
+    document.addEventListener('DOMContentLoaded', syncList);
 
-    // 核心函數：同步文字清單到數量輸入框
     function syncList() {
         const rawText = document.getElementById('rawPaste').value;
-        const lines = rawText.split(/\r?\n/); // 兼容不同系統的換行符
+        const lines = rawText.split(/\r?\n/);
         const container = document.getElementById('qtyContainer');
-        
-        // 儲存現有的數量，避免打字時被重置
         const currentInputs = document.querySelectorAll('.qty-val');
         const savedQtys = Array.from(currentInputs).map(i => i.value);
 
-        container.innerHTML = ''; // 清空重新生成
-
+        container.innerHTML = '';
         let activeCount = 0;
         lines.forEach((line, i) => {
             const name = line.trim();
             if(!name) return;
-
             const row = document.createElement('div');
             row.className = 'qty-row';
-            // 將 oninput 寫在標籤內，確保動態生成的元素也能生效
             row.innerHTML = `
                 <span class="prize-name-mini" title="${name}">${name}</span>
                 <input type="number" class="qty-val" value="${savedQtys[activeCount] || 1}" min="1" oninput="renderWheel()">
@@ -181,10 +189,9 @@
             container.appendChild(row);
             activeCount++;
         });
-        renderWheel(); // 同步更新轉盤
+        renderWheel();
     }
 
-    // 渲染 SVG 轉盤
     function renderWheel() {
         const rawText = document.getElementById('rawPaste').value;
         const lines = rawText.split(/\r?\n/).filter(line => line.trim() !== "");
@@ -194,18 +201,19 @@
         svg.innerHTML = '<defs></defs>';
         const defs = svg.querySelector('defs');
         processedPrizes = [];
-        
         let data = [];
         let totalWeight = 0;
 
         lines.forEach((n, i) => {
             const weight = (qtys[i] && qtys[i].value) ? parseFloat(qtys[i].value) : 1;
-            const displayName = n.trim().substring(0, 10);
-            data.push({ name: displayName, weight: weight });
+            data.push({ name: n.trim(), weight: weight });
             totalWeight += weight;
         });
 
-        if(data.length === 0) return;
+        if(data.length === 0) {
+            svg.innerHTML = '';
+            return;
+        }
 
         let currentDeg = 0;
         const colors = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f", "#9b59b6", "#e67e22", "#1abc9c", "#34495e"];
@@ -216,28 +224,24 @@
             const midAngle = startAngle + (sweep / 2);
             currentDeg += sweep;
 
-            // 扇形
             const path = document.createElementNS(SVG_NS, "path");
             path.setAttribute("d", createArc(250, 250, 230, startAngle, currentDeg));
             path.setAttribute("fill", colors[i % colors.length]);
             path.setAttribute("stroke", "white");
-            path.setAttribute("stroke-width", "1");
             svg.appendChild(path);
 
-            // 文字路徑
             const tid = `path-${i}`;
             const tPathLine = document.createElementNS(SVG_NS, "path");
             tPathLine.setAttribute("id", tid);
             tPathLine.setAttribute("d", createLine(250, 250, 230, midAngle));
             defs.appendChild(tPathLine);
 
-            // 文字
             const text = document.createElementNS(SVG_NS, "text");
             text.setAttribute("class", "wheel-text");
             const tp = document.createElementNS(SVG_NS, "textPath");
             tp.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", `#${tid}`);
             tp.setAttribute("startOffset", "60%");
-            tp.textContent = p.name;
+            tp.textContent = p.name.substring(0, 10);
             text.appendChild(tp);
             svg.appendChild(text);
 
@@ -249,11 +253,11 @@
         if(confirm("確定要清空所有資料嗎？")) {
             document.getElementById('rawPaste').value = '';
             syncList();
-            document.getElementById('result').innerText = '';
+            document.getElementById('result-text').innerText = '';
+            document.getElementById('timestamp').innerText = '';
         }
     }
 
-    // 繪圖輔助
     function createArc(x, y, r, start, end) {
         const sR = (start - 90) * Math.PI / 180;
         const eR = (end - 90) * Math.PI / 180;
@@ -270,9 +274,10 @@
         if (isSpinning || processedPrizes.length < 2) return;
         isSpinning = true;
         document.getElementById('spinBtn').disabled = true;
-        document.getElementById('result').innerText = "🌀 轉動中...";
+        document.getElementById('result-text').innerText = "🌀 命運轉動中...";
+        document.getElementById('timestamp').innerText = "";
 
-        const spins = (12 + Math.floor(Math.random()*6)) * 360;
+        const spins = (15 + Math.floor(Math.random()*5)) * 360;
         const extra = Math.floor(Math.random()*360);
         currentRotation += spins + extra;
 
@@ -281,9 +286,17 @@
         setTimeout(() => {
             isSpinning = false;
             document.getElementById('spinBtn').disabled = false;
+            
             const finalDeg = (360 - (currentRotation % 360)) % 360;
             const winner = processedPrizes.find(p => finalDeg >= p.start && finalDeg < p.end);
-            if (winner) document.getElementById('result').innerHTML = `🏆 抽中：<span style="color:#ff4757">${winner.name}</span>`;
+            
+            const now = new Date();
+            const timeStr = `抽獎時間：${now.getFullYear()}/${(now.getMonth()+1).toString().padStart(2,'0')}/${now.getDate().toString().padStart(2,'0')} ${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+
+            if (winner) {
+                document.getElementById('result-text').innerHTML = `🏆 抽中：<span style="color:#ff4757">${winner.name}</span>`;
+                document.getElementById('timestamp').innerText = timeStr;
+            }
         }, 6000);
     }
 </script>
