@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>專業轉盤 - 修正綁定與清空功能</title>
+    <style>
+        :root { 
+            --wheel-size: 520px; 
+            --panel-width: 320px; 
+        }
+        body { 
+            font-family: "PingFang TC", "Microsoft JhengHei", sans-serif; 
+            background: #eceff1; 
+            margin: 0; 
+            display: flex; 
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        .main-container { display: flex; width: 100vw; height: 100vh; }
+        
+        /* 左側窄面板 */
+        .config-card { 
+            width: var(--panel-width);
+            background: #ffffff; 
+            border-right: 1px solid #ddd;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.05);
+            z-index: 10;
+        }
+
+        .input-section { flex: 1; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+        
+        textarea { 
+            width: 100%; height: 180px; 
+            padding: 10px; border: 1px solid #ccc; border-radius: 6px; 
+            resize: none; font-size: 14px; box-sizing: border-box; 
+        }
+
+        .qty-input-part { 
+            flex: 1; 
+            overflow-y: auto; 
+            border: 1px solid #eee; 
+            padding: 5px; 
+            border-radius: 6px;
+            background: #fafafa;
+        }
+        
+        .qty-row { 
+            display: flex; align-items: center; justify-content: space-between; 
+            margin-bottom: 5px; background: white; padding: 8px; 
+            border-radius: 4px; font-size: 12px; border: 1px solid #eee;
+        }
+        .qty-row input { width: 50px; padding: 3px; border: 1px solid #ccc; text-align: center; }
+        .prize-name-mini { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; font-weight: 500; }
+
+        /* 右側轉盤區 */
+        .wheel-box { 
+            flex: 1; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center;
+            background: #f8f9fa;
+        }
+
+        .wheel-outer { 
+            position: relative; 
+            width: var(--wheel-size); 
+            height: var(--wheel-size); 
+            border: 12px solid #2c3e50; 
+            border-radius: 50%; 
+            background: #2c3e50;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.2);
+        }
+
+        .pointer { 
+            position: absolute; top: -35px; left: 50%; transform: translateX(-50%); 
+            width: 0; height: 0; 
+            border-left: 20px solid transparent; border-right: 20px solid transparent; 
+            border-top: 55px solid #ff4757; 
+            z-index: 100;
+        }
+
+        #wheelSvg { 
+            width: 100%; height: 100%; 
+            transition: transform 6s cubic-bezier(0.1, 0, 0.1, 1); 
+            transform-origin: center; 
+        }
+
+        .wheel-text { 
+            font-size: 13px; font-weight: bold; fill: white; 
+            text-anchor: middle; dominant-baseline: middle; 
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.8); 
+        }
+
+        .button-group { display: flex; gap: 8px; margin-top: 10px; }
+        .btn-update { flex: 2; background: #54a0ff; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        .btn-clear { flex: 1; background: #ee5253; color: white; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        .btn-spin { 
+            background: #2ed573; color: white; padding: 18px 80px; 
+            border: none; border-radius: 50px; font-size: 24px; 
+            font-weight: bold; cursor: pointer; margin-top: 40px; 
+            box-shadow: 0 6px 0 #219150;
+        }
+        .btn-spin:active { transform: translateY(3px); box-shadow: 0 3px 0 #219150; }
+        .btn-spin:disabled { background: #bbb; box-shadow: none; cursor: not-allowed; }
+        
+        #result { margin-top: 30px; font-size: 28px; font-weight: 900; color: #2d3436; text-align: center; height: 40px; }
+        label { font-size: 13px; font-weight: bold; color: #666; margin: 10px 0 5px 0; display: block; }
+    </style>
+</head>
+<body>
+
+    <div class="main-container">
+        <div class="config-card">
+            <h3 style="margin: 0 0 15px 0;">🎡 轉盤配置</h3>
+            
+            <div class="input-section">
+                <label>1. 貼上獎項清單 (Excel)</label>
+                <textarea id="rawPaste" oninput="syncList()" placeholder="貼上獎項...">特獎 iPhone&#10;二獎 iPad&#10;三獎 禮券&#10;銘謝惠顧</textarea>
+                
+                <label>2. 調整對應數量</label>
+                <div id="qtyContainer" class="qty-input-part"></div>
+            </div>
+
+            <div class="button-group">
+                <button class="btn-update" onclick="renderWheel()">🔄 更新同步</button>
+                <button class="btn-clear" onclick="clearAll()">🗑️ 清空</button>
+            </div>
+        </div>
+
+        <div class="wheel-box">
+            <div class="wheel-outer">
+                <div class="pointer"></div>
+                <svg id="wheelSvg" viewBox="0 0 500 500"></svg>
+            </div>
+            
+            <button id="spinBtn" class="btn-spin" onclick="startSpin()">開始抽獎</button>
+            <div id="result"></div>
+        </div>
+    </div>
+
+<script>
+    let processedPrizes = [];
+    let currentRotation = 0;
+    let isSpinning = false;
+    const SVG_NS = "http://www.w3.org/2000/svg";
+
+    // 頁面載入後自動執行第一次初始化
+    document.addEventListener('DOMContentLoaded', function() {
+        syncList();
+    });
+
+    // 核心函數：同步文字清單到數量輸入框
+    function syncList() {
+        const rawText = document.getElementById('rawPaste').value;
+        const lines = rawText.split(/\r?\n/); // 兼容不同系統的換行符
+        const container = document.getElementById('qtyContainer');
+        
+        // 儲存現有的數量，避免打字時被重置
+        const currentInputs = document.querySelectorAll('.qty-val');
+        const savedQtys = Array.from(currentInputs).map(i => i.value);
+
+        container.innerHTML = ''; // 清空重新生成
+
+        let activeCount = 0;
+        lines.forEach((line, i) => {
+            const name = line.trim();
+            if(!name) return;
+
+            const row = document.createElement('div');
+            row.className = 'qty-row';
+            // 將 oninput 寫在標籤內，確保動態生成的元素也能生效
+            row.innerHTML = `
+                <span class="prize-name-mini" title="${name}">${name}</span>
+                <input type="number" class="qty-val" value="${savedQtys[activeCount] || 1}" min="1" oninput="renderWheel()">
+            `;
+            container.appendChild(row);
+            activeCount++;
+        });
+        renderWheel(); // 同步更新轉盤
+    }
+
+    // 渲染 SVG 轉盤
+    function renderWheel() {
+        const rawText = document.getElementById('rawPaste').value;
+        const lines = rawText.split(/\r?\n/).filter(line => line.trim() !== "");
+        const qtys = document.querySelectorAll('.qty-val');
+        const svg = document.getElementById('wheelSvg');
+        
+        svg.innerHTML = '<defs></defs>';
+        const defs = svg.querySelector('defs');
+        processedPrizes = [];
+        
+        let data = [];
+        let totalWeight = 0;
+
+        lines.forEach((n, i) => {
+            const weight = (qtys[i] && qtys[i].value) ? parseFloat(qtys[i].value) : 1;
+            const displayName = n.trim().substring(0, 10);
+            data.push({ name: displayName, weight: weight });
+            totalWeight += weight;
+        });
+
+        if(data.length === 0) return;
+
+        let currentDeg = 0;
+        const colors = ["#e74c3c", "#3498db", "#2ecc71", "#f1c40f", "#9b59b6", "#e67e22", "#1abc9c", "#34495e"];
+        
+        data.forEach((p, i) => {
+            const sweep = (p.weight / totalWeight) * 360;
+            const startAngle = currentDeg;
+            const midAngle = startAngle + (sweep / 2);
+            currentDeg += sweep;
+
+            // 扇形
+            const path = document.createElementNS(SVG_NS, "path");
+            path.setAttribute("d", createArc(250, 250, 230, startAngle, currentDeg));
+            path.setAttribute("fill", colors[i % colors.length]);
+            path.setAttribute("stroke", "white");
+            path.setAttribute("stroke-width", "1");
+            svg.appendChild(path);
+
+            // 文字路徑
+            const tid = `path-${i}`;
+            const tPathLine = document.createElementNS(SVG_NS, "path");
+            tPathLine.setAttribute("id", tid);
+            tPathLine.setAttribute("d", createLine(250, 250, 230, midAngle));
+            defs.appendChild(tPathLine);
+
+            // 文字
+            const text = document.createElementNS(SVG_NS, "text");
+            text.setAttribute("class", "wheel-text");
+            const tp = document.createElementNS(SVG_NS, "textPath");
+            tp.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", `#${tid}`);
+            tp.setAttribute("startOffset", "60%");
+            tp.textContent = p.name;
+            text.appendChild(tp);
+            svg.appendChild(text);
+
+            processedPrizes.push({ name: p.name, start: startAngle, end: currentDeg });
+        });
+    }
+
+    function clearAll() {
+        if(confirm("確定要清空所有資料嗎？")) {
+            document.getElementById('rawPaste').value = '';
+            syncList();
+            document.getElementById('result').innerText = '';
+        }
+    }
+
+    // 繪圖輔助
+    function createArc(x, y, r, start, end) {
+        const sR = (start - 90) * Math.PI / 180;
+        const eR = (end - 90) * Math.PI / 180;
+        const large = (end - start) > 180 ? 1 : 0;
+        return `M${x},${y} L${x+r*Math.cos(sR)},${y+r*Math.sin(sR)} A${r},${r} 0 ${large},1 ${x+r*Math.cos(eR)},${y+r*Math.sin(eR)} Z`;
+    }
+
+    function createLine(x, y, r, deg) {
+        const rad = (deg - 90) * Math.PI / 180;
+        return `M${x + 20*Math.cos(rad)},${y + 20*Math.sin(rad)} L${x + r*Math.cos(rad)},${y + r*Math.sin(rad)}`;
+    }
+
+    function startSpin() {
+        if (isSpinning || processedPrizes.length < 2) return;
+        isSpinning = true;
+        document.getElementById('spinBtn').disabled = true;
+        document.getElementById('result').innerText = "🌀 轉動中...";
+
+        const spins = (12 + Math.floor(Math.random()*6)) * 360;
+        const extra = Math.floor(Math.random()*360);
+        currentRotation += spins + extra;
+
+        document.getElementById('wheelSvg').style.transform = `rotate(${currentRotation}deg)`;
+
+        setTimeout(() => {
+            isSpinning = false;
+            document.getElementById('spinBtn').disabled = false;
+            const finalDeg = (360 - (currentRotation % 360)) % 360;
+            const winner = processedPrizes.find(p => finalDeg >= p.start && finalDeg < p.end);
+            if (winner) document.getElementById('result').innerHTML = `🏆 抽中：<span style="color:#ff4757">${winner.name}</span>`;
+        }, 6000);
+    }
+</script>
+</body>
+</html>
